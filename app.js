@@ -37,10 +37,10 @@
   let hasFlippedOnce = false;
   let currentOrientation = "landscape";
 
-  // Estado do zoom nativo direto no livro
+  // Estado do zoom nativo direto no livro (mouse + pinch com 2 dedos no celular)
   const DEFAULT_CLICK_ZOOM = 1.85;
   const MIN_ZOOM = 1;
-  const MAX_ZOOM = 2.8;
+  const MAX_ZOOM = 3.2;
   let zoomScale = 1;
   let panX = 0;
   let panY = 0;
@@ -53,6 +53,17 @@
   let startPanY = 0;
   let lastViewportWidth = window.innerWidth;
   let lastViewportHeight = window.innerHeight;
+
+  // Multi-touch (pinch-to-zoom com 2 dedos)
+  const activePointers = new Map();
+  let isPinching = false;
+  let wasPinching = false;
+  let pinchStartDist = 0;
+  let pinchStartScale = 1;
+  let pinchStartPanX = 0;
+  let pinchStartPanY = 0;
+  let pinchStartMidX = 0;
+  let pinchStartMidY = 0;
 
   /* ------------------------------------------------------------------------
      Utilitários
@@ -129,27 +140,95 @@
     applyBookTransform();
   }
 
-  // Eventos de mouse/toque para zoom, arraste e swipe no celular
+  function getTwoPointerMetrics() {
+    const pts = Array.from(activePointers.values());
+    const dx = pts[1].x - pts[0].x;
+    const dy = pts[1].y - pts[0].y;
+    return {
+      dist: Math.hypot(dx, dy) || 1,
+      midX: (pts[0].x + pts[1].x) / 2,
+      midY: (pts[0].y + pts[1].y) / 2
+    };
+  }
+
+  // Eventos de mouse/toque para zoom, pinch com 2 dedos, arraste e swipe no celular
   bookZoomLayerEl.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    // Deixa botões, links e a lista rolável do Sumário funcionarem nativamente
-    if (e.target.closest("button, a, .toc-list")) return;
+    // Deixa botões, links e a lista rolável do Sumário funcionarem nativamente (com 1 dedo)
+    if (activePointers.size === 0 && e.target.closest("button, a, .toc-list")) return;
 
-    pointerDown = true;
-    pointerType = e.pointerType || "mouse";
-    didDrag = false;
-    downClientX = e.clientX;
-    downClientY = e.clientY;
-    startPanX = panX;
-    startPanY = panY;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    bookZoomLayerEl.setPointerCapture?.(e.pointerId);
 
-    if (zoomScale > 1.01) {
+    // 2 dedos na tela → inicia pinch-to-zoom fluido
+    if (activePointers.size === 2) {
+      const m = getTwoPointerMetrics();
+      isPinching = true;
+      wasPinching = true;
+      pointerDown = false;
+      didDrag = true;
+      pinchStartDist = m.dist;
+      pinchStartScale = zoomScale;
+      pinchStartPanX = panX;
+      pinchStartPanY = panY;
+      pinchStartMidX = m.midX;
+      pinchStartMidY = m.midY;
       bookZoomLayerEl.classList.add("is-dragging");
-      bookZoomLayerEl.setPointerCapture?.(e.pointerId);
+      return;
+    }
+
+    if (activePointers.size === 1) {
+      pointerDown = true;
+      pointerType = e.pointerType || "mouse";
+      didDrag = false;
+      wasPinching = false;
+      downClientX = e.clientX;
+      downClientY = e.clientY;
+      startPanX = panX;
+      startPanY = panY;
+
+      if (zoomScale > 1.01) {
+        bookZoomLayerEl.classList.add("is-dragging");
+      }
     }
   });
 
   bookZoomLayerEl.addEventListener("pointermove", (e) => {
+    if (!activePointers.has(e.pointerId)) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    // Pinch-to-zoom com 2 dedos em tempo real
+    if (isPinching && activePointers.size >= 2) {
+      const m = getTwoPointerMetrics();
+      const stageRect = bookStageEl.getBoundingClientRect();
+      const centerX = stageRect.left + stageRect.width / 2;
+      const centerY = stageRect.top + stageRect.height / 2;
+
+      const nextScale = Math.max(
+        MIN_ZOOM,
+        Math.min(MAX_ZOOM, pinchStartScale * (m.dist / pinchStartDist))
+      );
+
+      if (nextScale <= 1.01) {
+        zoomScale = 1;
+        panX = 0;
+        panY = 0;
+      } else {
+        const ratio = nextScale / pinchStartScale;
+        const startRelX = pinchStartMidX - centerX;
+        const startRelY = pinchStartMidY - centerY;
+        const moveMidX = m.midX - pinchStartMidX;
+        const moveMidY = m.midY - pinchStartMidY;
+
+        zoomScale = nextScale;
+        panX = (pinchStartPanX - startRelX) * ratio + startRelX + moveMidX;
+        panY = (pinchStartPanY - startRelY) * ratio + startRelY + moveMidY;
+      }
+
+      applyBookTransform();
+      return;
+    }
+
     if (!pointerDown) return;
     const moveX = e.clientX - downClientX;
     const moveY = e.clientY - downClientY;
@@ -166,12 +245,40 @@
   });
 
   function handlePointerEnd(e) {
-    if (!pointerDown) return;
-    pointerDown = false;
-    bookZoomLayerEl.classList.remove("is-dragging");
     if (bookZoomLayerEl.hasPointerCapture?.(e.pointerId)) {
       bookZoomLayerEl.releasePointerCapture(e.pointerId);
     }
+    const hadPointer = activePointers.delete(e.pointerId);
+    if (!hadPointer) return;
+
+    // Se saiu de 2 dedos para 1 dedo, continua pan suavemente sem pular
+    if (isPinching && activePointers.size === 1) {
+      isPinching = false;
+      const remaining = Array.from(activePointers.values())[0];
+      pointerDown = true;
+      didDrag = true;
+      downClientX = remaining.x;
+      downClientY = remaining.y;
+      startPanX = panX;
+      startPanY = panY;
+      return;
+    }
+
+    if (activePointers.size === 0) {
+      bookZoomLayerEl.classList.remove("is-dragging");
+      if (isPinching || wasPinching) {
+        isPinching = false;
+        wasPinching = false;
+        pointerDown = false;
+        if (zoomScale < 1.06) {
+          resetBookZoom();
+        }
+        return;
+      }
+    }
+
+    if (!pointerDown) return;
+    pointerDown = false;
 
     const moveX = e.clientX - downClientX;
     const moveY = e.clientY - downClientY;
@@ -191,7 +298,6 @@
     // Clique/toque limpo (sem arrastar): alterna zoom diretamente no livro
     if (!didDrag && !e.target.closest("button, a, .toc-list")) {
       if (zoomScale <= 1.01) {
-        // Evita dar zoom acidental tocando na folha de sumário no celular
         if (pointerType === "touch" && e.target.closest(".page--editorial")) return;
         zoomToPoint(DEFAULT_CLICK_ZOOM, e.clientX, e.clientY);
       } else {
@@ -201,10 +307,7 @@
   }
 
   bookZoomLayerEl.addEventListener("pointerup", handlePointerEnd);
-  bookZoomLayerEl.addEventListener("pointercancel", () => {
-    pointerDown = false;
-    bookZoomLayerEl.classList.remove("is-dragging");
-  });
+  bookZoomLayerEl.addEventListener("pointercancel", handlePointerEnd);
 
   // Scroll do mouse para ajustar o nível de zoom suavemente
   bookStageEl.addEventListener(
@@ -562,7 +665,7 @@
     const isTouch = window.matchMedia?.("(pointer: coarse)").matches || dims.isMobile;
     if (coverHintEl) {
       coverHintEl.innerHTML = isTouch
-        ? "<span>Deslize o dedo para folhear • Toque na página para zoom</span>"
+        ? "<span>Deslize para folhear • Pinça com 2 dedos para zoom</span>"
         : "<span>Use as setas para folhear • Clique no livro para dar zoom</span>";
     }
   }
