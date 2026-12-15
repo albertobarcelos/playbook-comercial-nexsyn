@@ -36,12 +36,14 @@ html,
 body {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   color: var(--ui-text);
   background: var(--desk-edge);
   -webkit-font-smoothing: antialiased;
   user-select: none;
+  overscroll-behavior: none;
 }
 
 /* ==========================================================================
@@ -51,6 +53,7 @@ body {
   position: relative;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -271,6 +274,7 @@ body {
   transform-origin: center center;
   transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
+  touch-action: none;
   cursor: zoom-in;
 }
 
@@ -596,6 +600,10 @@ body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  padding-right: 2px;
 }
 
 .toc-item-btn {
@@ -883,12 +891,15 @@ body {
    ========================================================================== */
 .toc-drawer {
   position: fixed;
-  top: 62px;
-  right: 24px;
-  z-index: 60;
+  top: 58px;
+  right: 16px;
+  z-index: 80;
   width: min(320px, calc(100vw - 32px));
-  max-height: calc(100vh - 96px);
+  max-height: calc(100dvh - 110px);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
   padding: 14px;
   border-radius: 16px;
   background: rgba(26, 20, 18, 0.92);
@@ -1017,7 +1028,7 @@ body {
    ========================================================================== */
 @media (max-width: 820px) {
   .topbar {
-    padding: 10px 14px 4px;
+    padding: 8px 12px 4px;
   }
 
   .brand-sub,
@@ -1027,11 +1038,12 @@ body {
   }
 
   .icon-btn {
+    height: 34px;
     padding: 0 10px;
   }
 
   .book-stage {
-    padding: 6px 14px 10px;
+    padding: 4px 6px 6px;
   }
 
   .stage-arrow {
@@ -1049,12 +1061,48 @@ body {
     transform: none;
   }
 
+  /* Deixa folga inferior para não colidir com barra de gestos ou badge do Netlify */
+  .bottom-dock {
+    padding: 4px 12px calc(54px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .nav-pill {
+    gap: 8px;
+    padding: 5px 8px;
+    max-width: calc(100vw - 24px);
+  }
+
   .nav-status {
-    min-width: 130px;
+    min-width: 118px;
+    max-width: 52vw;
+  }
+
+  .nav-label {
+    font-size: 0.74rem;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nav-dots {
+    display: none;
+  }
+
+  .page--chapter {
+    padding: 1.2% 1.2% 2.6%;
+  }
+
+  .page--editorial {
+    padding: 5% 5.5% 4%;
+  }
+
+  .toc-item-btn {
+    padding: 7px 9px;
   }
 
   .cover-hint {
-    bottom: 70px;
+    bottom: calc(114px + env(safe-area-inset-bottom, 0px));
     font-size: 0.72rem;
+    white-space: nowrap;
   }
 }

@@ -45,11 +45,14 @@
   let panX = 0;
   let panY = 0;
   let pointerDown = false;
+  let pointerType = "mouse";
   let didDrag = false;
   let downClientX = 0;
   let downClientY = 0;
   let startPanX = 0;
   let startPanY = 0;
+  let lastViewportWidth = window.innerWidth;
+  let lastViewportHeight = window.innerHeight;
 
   /* ------------------------------------------------------------------------
      Utilitários
@@ -126,12 +129,14 @@
     applyBookTransform();
   }
 
-  // Eventos de mouse/ponteiro para zoom e arraste no próprio livro
+  // Eventos de mouse/toque para zoom, arraste e swipe no celular
   bookZoomLayerEl.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
-    if (e.target.closest("button, a")) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    // Deixa botões, links e a lista rolável do Sumário funcionarem nativamente
+    if (e.target.closest("button, a, .toc-list")) return;
 
     pointerDown = true;
+    pointerType = e.pointerType || "mouse";
     didDrag = false;
     downClientX = e.clientX;
     downClientY = e.clientY;
@@ -149,7 +154,7 @@
     const moveX = e.clientX - downClientX;
     const moveY = e.clientY - downClientY;
 
-    if (Math.hypot(moveX, moveY) > 5) {
+    if (Math.hypot(moveX, moveY) > 6) {
       didDrag = true;
     }
 
@@ -168,9 +173,26 @@
       bookZoomLayerEl.releasePointerCapture(e.pointerId);
     }
 
-    // Clique limpo (sem arrastar): alterna zoom diretamente no livro
-    if (!didDrag && !e.target.closest("button, a")) {
+    const moveX = e.clientX - downClientX;
+    const moveY = e.clientY - downClientY;
+
+    // No celular/tablet (touch), passar o dedo horizontalmente vira a página
+    if (pointerType === "touch" && zoomScale <= 1.01) {
+      if (Math.abs(moveX) >= 40 && Math.abs(moveX) > Math.abs(moveY) * 1.2) {
+        if (moveX < 0) {
+          flipNextPage();
+        } else {
+          flipPrevPage();
+        }
+        return;
+      }
+    }
+
+    // Clique/toque limpo (sem arrastar): alterna zoom diretamente no livro
+    if (!didDrag && !e.target.closest("button, a, .toc-list")) {
       if (zoomScale <= 1.01) {
+        // Evita dar zoom acidental tocando na folha de sumário no celular
+        if (pointerType === "touch" && e.target.closest(".page--editorial")) return;
         zoomToPoint(DEFAULT_CLICK_ZOOM, e.clientX, e.clientY);
       } else {
         resetBookZoom();
@@ -436,28 +458,41 @@
   function computeBookDimensions() {
     const rect = bookStageEl.getBoundingClientRect();
     const isMobile = window.innerWidth <= 820;
-    const availW = Math.max(280, rect.width - (isMobile ? 20 : 128));
+
+    if (isMobile) {
+      // Aproveita quase toda a tela do celular para visualização grande e confortável
+      const availW = Math.max(260, rect.width - 10);
+      const availH = Math.max(300, rect.height - 8);
+      let pageW = Math.floor(availW);
+      let pageH = Math.round(pageW / PAGE_RATIO);
+
+      if (pageH > availH) {
+        pageH = Math.floor(availH);
+        pageW = Math.round(pageH * PAGE_RATIO);
+      }
+
+      return {
+        width: Math.max(240, pageW),
+        height: Math.max(262, pageH),
+        isMobile: true
+      };
+    }
+
+    const availW = Math.max(280, rect.width - 128);
     const availH = Math.max(320, rect.height - 18);
 
     let pageH = Math.min(availH, 740);
     let pageW = Math.round(pageH * PAGE_RATIO);
 
-    if (isMobile) {
-      if (pageW > availW) {
-        pageW = Math.floor(availW);
-        pageH = Math.round(pageW / PAGE_RATIO);
-      }
-    } else {
-      if (pageW * 2 > availW) {
-        pageW = Math.floor(availW / 2);
-        pageH = Math.round(pageW / PAGE_RATIO);
-      }
+    if (pageW * 2 > availW) {
+      pageW = Math.floor(availW / 2);
+      pageH = Math.round(pageW / PAGE_RATIO);
     }
 
     return {
       width: Math.max(260, pageW),
       height: Math.max(285, pageH),
-      isMobile
+      isMobile: false
     };
   }
 
@@ -522,6 +557,14 @@
 
     buildNavigationUI();
     updateUIState(startPage);
+
+    // Atualiza texto da dica inicial conforme dispositivo
+    const isTouch = window.matchMedia?.("(pointer: coarse)").matches || dims.isMobile;
+    if (coverHintEl) {
+      coverHintEl.innerHTML = isTouch
+        ? "<span>Deslize o dedo para folhear • Toque na página para zoom</span>"
+        : "<span>Use as setas para folhear • Clique no livro para dar zoom</span>";
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -698,6 +741,14 @@
 
   let resizeTimer = null;
   window.addEventListener("resize", () => {
+    // Evita reiniciar o livro no Android quando apenas a barra de endereço do navegador aparece/some
+    const widthChanged = Math.abs(window.innerWidth - lastViewportWidth) > 2;
+    const bigHeightChange = Math.abs(window.innerHeight - lastViewportHeight) > 120;
+    if (!widthChanged && !bigHeightChange) return;
+
+    lastViewportWidth = window.innerWidth;
+    lastViewportHeight = window.innerHeight;
+
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       const currentPage = pageFlip ? pageFlip.getCurrentPageIndex() : 0;
