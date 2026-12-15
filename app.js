@@ -632,7 +632,7 @@
       startPage: startPage,
       flippingTime: 820,
       showPageCorners: false,
-      disableFlipByClick: true,
+      disableFlipByClick: false,
       useMouseEvents: false
     });
 
