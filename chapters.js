@@ -82,6 +82,22 @@ window.BOOK_CONFIG = {
         "assets/CAP-13-PAG01.png",
         "assets/CAP-13-PAG02.png"
       ]
+    },
+    {
+      number: "14",
+      title: "Fechamento e Próximos Passos",
+      images: [
+        "assets/capitulo_14_pagina_1.png",
+        "assets/capitulo_14_pagina_2.png"
+      ]
+    },
+    {
+      number: "15",
+      title: "Organização e Acompanhamento no CRM",
+      images: [
+        "assets/CAP-15-PAG01.png",
+        "assets/CAP-15-PAG02.png"
+      ]
     }
   ]
 };
